@@ -53,4 +53,4 @@ infra/docker/volumes/
 # Playwright E2E artifacts & seed metadata
 playwright-report/
 test-results/
-e2e/.seed-ids.json
+e2e/.seed-ids*.json

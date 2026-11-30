@@ -1,4 +1,7 @@
+import crypto from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
+
+process.env['E2E_RUN_ID'] ??= crypto.randomBytes(6).toString('hex');
 
 const e2eMongoUri =
   process.env['MONGODB_URI'] ?? 'mongodb://localhost:27017/bzybees_e2e?replicaSet=rs0';

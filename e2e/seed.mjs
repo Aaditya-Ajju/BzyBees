@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { hashPassword } from '../apps/api/dist/modules/identity/password.js';
 import {
   AuditLogModel,
@@ -17,57 +16,35 @@ import {
   VendorModel,
   VendorUserModel,
 } from '../packages/db/dist/index.js';
+import {
+  buildSeedIdentities,
+  cleanupRunRecords,
+  getSafeE2eMongoUri,
+  getSeedMetadataPath,
+} from './seed-helpers.mjs';
 
-const DEFAULT_E2E_MONGO_URI = 'mongodb://localhost:27017/bzybees_e2e?replicaSet=rs0';
 const E2E_TEST_PASS = 'E2eTestPass#123';
-const E2E_EMAILS = [
-  'e2e-customer@example.com',
-  'e2e-vendor@example.com',
-  'e2e-partner@example.com',
-  'e2e-ops@example.com',
-];
 
-function getSafeE2eMongoUri() {
-  const uri = process.env['MONGODB_URI'] ?? DEFAULT_E2E_MONGO_URI;
-  const parsed = new URL(uri);
-  const host = parsed.hostname;
-  const dbName = parsed.pathname.replace(/^\//, '');
-  if (!['localhost', '127.0.0.1'].includes(host)) {
-    throw new Error(`Refusing to run E2E setup against non-local host: ${host}`);
+const MODELS = {
+  AuditLogModel,
+  MenuItemModel,
+  OrderEventModel,
+  OrderModel,
+  PartnerAssignmentModel,
+  SessionModel,
+  UserModel,
+  UserRoleModel,
+  VendorModel,
+  VendorUserModel,
+};
+
+async function readSeedMetadata(seedPath) {
+  try {
+    const raw = await fs.readFile(seedPath, 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return null;
   }
-  if (!dbName.endsWith('_e2e') && !dbName.endsWith('_test')) {
-    throw new Error(`Refusing to run E2E setup against non-test database: ${dbName}`);
-  }
-  return uri;
-}
-
-async function cleanupE2eRecords() {
-  const users = await UserModel.find({ email: { $in: E2E_EMAILS } }).lean();
-  const userIds = users.map((u) => u._id);
-
-  const vendors = await VendorModel.find({
-    isTestSeed: true,
-    name: 'E2E-Kovai Kitchen',
-  }).lean();
-  const vendorIds = vendors.map((v) => v._id);
-
-  const orders = await OrderModel.find({
-    $or: [{ customerId: { $in: userIds } }, { vendorId: { $in: vendorIds } }],
-  }).lean();
-  const orderIds = orders.map((o) => o._id);
-
-  await PartnerAssignmentModel.deleteMany({ orderId: { $in: orderIds } });
-  await OrderEventModel.deleteMany({ orderId: { $in: orderIds } });
-  await OrderModel.deleteMany({ _id: { $in: orderIds } });
-  await MenuItemModel.deleteMany({ vendorId: { $in: vendorIds } });
-  await VendorUserModel.deleteMany({
-    $or: [{ vendorId: { $in: vendorIds } }, { userId: { $in: userIds } }],
-  });
-  await VendorModel.deleteMany({ _id: { $in: vendorIds } });
-  await SessionModel.deleteMany({ userId: { $in: userIds } });
-  await UserRoleModel.deleteMany({ userId: { $in: userIds } });
-  await AuditLogModel.deleteMany({ actorId: { $in: userIds } });
-  await UserModel.deleteMany({ _id: { $in: userIds } });
 }
 
 async function createSeedUser(email, displayName, roleName) {
@@ -91,22 +68,35 @@ async function createSeedUser(email, displayName, roleName) {
 }
 
 const mode = process.argv[2];
+const runId = process.env['E2E_RUN_ID'];
+if (!runId) {
+  throw new Error('E2E_RUN_ID environment variable is required');
+}
 const uri = getSafeE2eMongoUri();
-const seedPath = path.resolve(process.cwd(), 'e2e/.seed-ids.json');
+const seedPath = getSeedMetadataPath(runId);
 
 await connectDatabase(uri);
 try {
   if (mode === 'setup') {
     await initializeDatabase();
-    await cleanupE2eRecords();
 
-    await createSeedUser('e2e-customer@example.com', 'E2E Customer', 'customer');
-    const vendorUserId = await createSeedUser('e2e-vendor@example.com', 'E2E Vendor', 'vendor');
-    const partnerId = await createSeedUser('e2e-partner@example.com', 'E2E Partner', 'partner');
-    await createSeedUser('e2e-ops@example.com', 'E2E Ops', 'ops');
+    const identities = buildSeedIdentities(runId);
+
+    await createSeedUser(identities.emails.customer, `E2E Customer ${identities.runId}`, 'customer');
+    const vendorUserId = await createSeedUser(
+      identities.emails.vendor,
+      `E2E Vendor ${identities.runId}`,
+      'vendor',
+    );
+    const partnerId = await createSeedUser(
+      identities.emails.partner,
+      `E2E Partner ${identities.runId}`,
+      'partner',
+    );
+    await createSeedUser(identities.emails.ops, `E2E Ops ${identities.runId}`, 'ops');
 
     const vendor = await VendorModel.create({
-      name: 'E2E-Kovai Kitchen',
+      name: identities.vendorName,
       description: 'Coimbatore E2E test kitchen',
       city: 'Coimbatore',
       pincode: '641018',
@@ -126,7 +116,7 @@ try {
     const item = await MenuItemModel.create({
       vendorId: vendor._id,
       categoryName: 'Tiffin',
-      name: 'E2E Masala Dosa',
+      name: identities.itemName,
       description: 'Crispy dosa with chutney',
       priceMinor: 10000,
       currency: 'INR',
@@ -137,9 +127,13 @@ try {
       seedPath,
       JSON.stringify(
         {
+          runId: identities.runId,
+          emails: identities.emails,
           vendorId: vendor._id.toString(),
+          vendorName: identities.vendorName,
           partnerId,
           itemId: item._id.toString(),
+          itemName: identities.itemName,
         },
         null,
         2,
@@ -147,7 +141,10 @@ try {
       'utf8',
     );
   } else if (mode === 'teardown') {
-    await cleanupE2eRecords();
+    const currentSeed = await readSeedMetadata(seedPath);
+    if (currentSeed?.emails) {
+      await cleanupRunRecords(MODELS, currentSeed);
+    }
     await fs.rm(seedPath, { force: true });
   } else {
     throw new Error(`Unknown mode: ${String(mode)}`);
