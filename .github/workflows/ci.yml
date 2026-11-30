@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main, ci/github-actions-validation]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Lint, Typecheck, Build, Unit/Integration & E2E
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Start MongoDB 7 single-node replica set
+        run: |
+          docker rm -f bzybees-ci-mongo || true
+          docker run -d --name bzybees-ci-mongo -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 20); do
+            if docker exec bzybees-ci-mongo mongosh --quiet --eval "rs.status().ok" >/dev/null 2>&1; then
+              break
+            fi
+            docker exec bzybees-ci-mongo mongosh --quiet --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })" >/dev/null 2>&1 || true
+            sleep 2
+          done
+          docker exec bzybees-ci-mongo mongosh --quiet --eval "const s = rs.status(); if (!s.ok) throw new Error('Replica set not ready');"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages & apps
+        run: pnpm build
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run unit and integration tests
+        env:
+          NODE_ENV: test
+          MONGODB_URI: mongodb://localhost:27017/bzybees_test?replicaSet=rs0
+        run: pnpm test
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Playwright browser E2E tests
+        env:
+          MONGODB_URI: mongodb://localhost:27017/bzybees_e2e?replicaSet=rs0
+        run: pnpm test:e2e
+
+      - name: Upload Playwright report and failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Stop MongoDB container
+        if: always()
+        run: docker rm -f bzybees-ci-mongo || true
