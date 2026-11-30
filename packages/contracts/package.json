@@ -1,0 +1,53 @@
+{
+  "name": "@bzybees/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared Zod schemas, role definitions, API envelope types, and validation helpers for Express middleware",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./roles": {
+      "types": "./dist/roles.d.ts",
+      "import": "./dist/roles.js"
+    },
+    "./envelopes": {
+      "types": "./dist/envelopes.d.ts",
+      "import": "./dist/envelopes.js"
+    },
+    "./health": {
+      "types": "./dist/health.d.ts",
+      "import": "./dist/health.js"
+    },
+    "./auth": {
+      "types": "./dist/auth.d.ts",
+      "import": "./dist/auth.js"
+    },
+    "./parcel": {
+      "types": "./dist/parcel.d.ts",
+      "import": "./dist/parcel.js"
+    },
+    "./food": {
+      "types": "./dist/food.d.ts",
+      "import": "./dist/food.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "clean": "rm -rf dist coverage"
+  },
+  "dependencies": {
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@bzybees/config": "workspace:*",
+    "eslint": "^9.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}

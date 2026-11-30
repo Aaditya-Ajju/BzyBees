@@ -1,0 +1,29 @@
+{
+  "name": "@bzybees/ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Minimal shared UI primitives for BzyBees web",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "clean": "rm -rf dist"
+  },
+  "peerDependencies": {
+    "react": "^18.3.0 || ^19.0.0"
+  },
+  "devDependencies": {
+    "@bzybees/config": "workspace:*",
+    "@types/react": "^18.3.0",
+    "eslint": "^9.0.0",
+    "react": "^18.3.1",
+    "typescript": "^5.5.0"
+  }
+}

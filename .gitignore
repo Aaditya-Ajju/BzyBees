@@ -1,0 +1,56 @@
+# BzyBees — Never commit these to version control
+# =================================================
+
+# Environment variables
+.env
+.env.*
+!.env.example
+!.env.test.example
+
+# Build outputs
+dist/
+out/
+build/
+
+# Dependencies
+node_modules/
+
+# pnpm lockfiles (we commit pnpm-lock.yaml but not others)
+package-lock.json
+yarn.lock
+
+# Test coverage
+coverage/
+
+# Turbo cache
+.turbo/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/settings.json
+.vscode/launch.json
+
+# Logs
+*.log
+logs/
+
+# Mongoose / DB generated files
+packages/db/src/generated/
+
+# Uploaded files (never commit uploads)
+uploads/
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Docker local volumes (database data)
+infra/docker/volumes/
+
+# Playwright E2E artifacts & seed metadata
+playwright-report/
+test-results/
+e2e/.seed-ids.json
